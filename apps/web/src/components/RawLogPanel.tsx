@@ -25,15 +25,29 @@ const directionClass: Record<Direction, string> = {
 const RawLine = memo(function RawLine({ entry }: { entry: RawEntry }) {
   const t = useT();
   const lang = useLang();
+  const [expanded, setExpanded] = useState(false);
+  const long = entry.text.length > 4096;
+  const shownText = long && !expanded ? entry.text.slice(0, 4096) + "…" : entry.text;
   return (
-    <div className="group/raw flex gap-2 border-b border-border/60 px-3 py-1.5 hover:bg-accent/50">
+    <div className="group/raw flex gap-2 border-b border-border/60 px-3 py-1.5 [content-visibility:auto] [contain-intrinsic-size:auto_3rem] hover:bg-accent/50">
       <div className="flex w-[5.75rem] shrink-0 flex-col items-start gap-1">
         <span className="tabular-nums text-muted-foreground">{clockTime(entry.ts, true, htmlLangTag(lang))}</span>
         <span className={cn("rounded px-1 py-px text-[10px] font-medium uppercase tracking-wide", directionClass[entry.direction])}>
           {t(`raw.dir.${entry.direction}`)}
         </span>
       </div>
-      <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all text-foreground/90 select-text">{entry.text}</pre>
+      <div className="min-w-0 flex-1">
+        <pre className="whitespace-pre-wrap break-all text-foreground/90 select-text">{shownText}</pre>
+        {long && !expanded ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="mt-0.5 text-[11px] font-medium text-primary hover:underline"
+          >
+            {entry.text.length} chars
+          </button>
+        ) : null}
+      </div>
       <button
         type="button"
         aria-label={t("common.copy")}
@@ -52,13 +66,14 @@ export function RawLogPanel({ threadId }: { threadId: string }) {
   const [entries, setEntries] = useState<RawEntry[] | null>(null);
   const [filter, setFilter] = useState<Direction | null>(null);
   const [loading, setLoading] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(40);
   const version = useStore((s) => `${s.open[threadId]?.items.length ?? 0}:${s.open[threadId]?.summary.status ?? ""}`);
   const listRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await client().request("threads.raw", { threadId, limit: 2000 });
+      const result = await client().request("threads.raw", { threadId, limit: 120 });
       setEntries(result.entries);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -67,11 +82,19 @@ export function RawLogPanel({ threadId }: { threadId: string }) {
     }
   }, [threadId]);
 
+  const initialRef = useRef(true);
   useEffect(() => {
+    initialRef.current = true;
     setEntries(null);
+    setVisibleLimit(40);
   }, [threadId]);
 
   useEffect(() => {
+    if (initialRef.current) {
+      initialRef.current = false;
+      void load();
+      return;
+    }
     const handle = setTimeout(() => void load(), 150);
     return () => clearTimeout(handle);
   }, [load, version]);
@@ -82,6 +105,7 @@ export function RawLogPanel({ threadId }: { threadId: string }) {
   }, [entries]);
 
   const shown = (entries ?? []).filter((entry) => !filter || entry.direction === filter);
+  const visibleEntries = shown.slice(-visibleLimit);
   return (
     <>
       <DrawerHeader className="border-b-0">
@@ -141,7 +165,14 @@ export function RawLogPanel({ threadId }: { threadId: string }) {
             {entries[0]?.direction !== "spawn" ? (
               <p className="border-b px-4 py-2 font-sans text-xs text-muted-foreground">{t("raw.dropped")}</p>
             ) : null}
-            {shown.map((entry, index) => <RawLine key={`${entry.ts}-${index}`} entry={entry} />)}
+            {shown.length > visibleEntries.length ? (
+              <div className="border-b px-3 py-1.5 text-center font-sans">
+                <Button size="xs" variant="ghost" onClick={() => setVisibleLimit((n) => n + 200)}>
+                  +{Math.min(200, shown.length - visibleEntries.length)} ({shown.length - visibleEntries.length})
+                </Button>
+              </div>
+            ) : null}
+            {visibleEntries.map((entry, index) => <RawLine key={`${entry.ts}-${index}`} entry={entry} />)}
           </>
         )}
       </div>
