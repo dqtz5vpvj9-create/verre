@@ -924,7 +924,7 @@ export function isActiveRootThread(
 }
 
 export function compareActive(a: ThreadSummary, b: ThreadSummary) {
-  return activeOrder(a) - activeOrder(b) || b.updatedAt - a.updatedAt;
+  return activeOrder(a) - activeOrder(b) || b.updatedAt - a.updatedAt || (b.createdAt ?? 0) - (a.createdAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /** Sidebar lists hold root threads only, so child sessions never eat into a page. */
