@@ -3,7 +3,7 @@
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client } from "~/api/client";
-import type { ThreadFindMatch } from "~/api/types";
+import type { ContentBlock, Item, ThreadFindMatch } from "~/api/types";
 import { useT } from "~/i18n";
 import { isMac } from "~/lib/utils";
 import { actions, useStore } from "~/state/store";
@@ -161,6 +161,103 @@ function startIndex(occurrences: FindOccurrence[], target: string | null, readin
   return below >= 0 ? below : occurrences.length - 1;
 }
 
+function stripInlineMarkdown(segment: string): string {
+  return segment
+    .replace(/!\[([^\]]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)\n]*\)/g, "$1")
+    .replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(^|[^\w])([*_])(?=\S)([^*\n_]+?)(?<=\S)\2(?=$|[^\w])/g, "$1$3");
+}
+
+function searchableMarkdown(text: string): string {
+  const parts = text.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^`\n]+`+)/g);
+  return parts
+    .map((part, index) => {
+      if (index % 2 === 1) {
+        if (part.startsWith("```") || part.startsWith("~~~")) {
+          return part.replace(/^(?:```+|~~~+)[^\n]*\n?/, "").replace(/\n?(?:```+|~~~+)$/, "");
+        }
+        return part.replace(/^`+|`+$/g, "");
+      }
+      return stripInlineMarkdown(
+        part.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/^[ \t]*>[ \t]?/gm, ""),
+      );
+    })
+    .join("");
+}
+
+function searchableItemText(item: Item): string | null {
+  if (item.type === "user_message") {
+    return item.content
+      .filter((block): block is Extract<ContentBlock, { type: "text" }> => block.type === "text")
+      .map((block) => block.text)
+      .join("\n");
+  }
+  if (item.type === "agent_message") {
+    return searchableMarkdown(item.text);
+  }
+  return null;
+}
+
+function countOccurrences(text: string, foldedNeedle: string): number {
+  const folded = foldCase(text);
+  let count = 0;
+  let from = 0;
+  for (let offset = folded.indexOf(foldedNeedle, from); offset >= 0; offset = folded.indexOf(foldedNeedle, from)) {
+    count += 1;
+    from = offset + foldedNeedle.length;
+  }
+  return count;
+}
+
+function scanItems(items: readonly Item[], foldedNeedle: string): ThreadFindMatch[] {
+  const matches: ThreadFindMatch[] = [];
+  for (const item of items) {
+    const text = searchableItemText(item);
+    if (text === null) continue;
+    const count = countOccurrences(text, foldedNeedle);
+    if (count > 0) matches.push({ itemId: item.id, ordinal: item.ordinal, count });
+  }
+  return matches;
+}
+
+function reconcileTailMatches(
+  known: Map<string, ThreadFindMatch>,
+  prevById: Map<string, Item>,
+  currentItems: readonly Item[],
+  foldedNeedle: string,
+) {
+  const nextById = new Map<string, Item>();
+  let tailMin = Number.POSITIVE_INFINITY;
+  for (const item of currentItems) {
+    nextById.set(item.id, item);
+    if (item.ordinal < tailMin) tailMin = item.ordinal;
+  }
+  let changed = false;
+  for (const [itemId, match] of known) {
+    if (match.ordinal >= tailMin && !nextById.has(itemId)) {
+      known.delete(itemId);
+      changed = true;
+    }
+  }
+  for (const item of currentItems) {
+    if (prevById.get(item.id) === item) continue;
+    const text = searchableItemText(item);
+    const count = text === null ? 0 : countOccurrences(text, foldedNeedle);
+    const existing = known.get(item.id);
+    if (count > 0) {
+      if (!existing || existing.count !== count || existing.ordinal !== item.ordinal) {
+        known.set(item.id, { itemId: item.id, ordinal: item.ordinal, count });
+        changed = true;
+      }
+    } else if (existing) {
+      known.delete(item.id);
+      changed = true;
+    }
+  }
+  return { nextById, changed };
+}
+
 export function ThreadFindBar({
   threadId,
   ready,
@@ -175,14 +272,21 @@ export function ThreadFindBar({
 }) {
   const t = useT();
   const find = useStore((s) => s.find);
-  const items = useStore((s) => s.open[threadId]?.items);
+  const openThread = useStore((s) => s.open[threadId]);
+  const items = openThread?.items;
+  const allLoaded = openThread?.hasMore === false && !openThread.history && Array.isArray(items);
   const query = find?.query ?? "";
   const target = find?.target ?? null;
   const inputRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<{ key: string; occurrences: FindOccurrence[] } | null>(null);
   const resultKeyRef = useRef<string | null>(null);
+  const knownMatchesRef = useRef<Map<string, ThreadFindMatch>>(new Map());
+  const prevItemsRef = useRef<Map<string, Item>>(new Map());
+  const itemsRef = useRef<readonly Item[] | undefined>(items);
+  itemsRef.current = items;
+  const allLoadedRef = useRef(allLoaded);
+  allLoadedRef.current = allLoaded;
   const [active, setActive] = useState(0);
-  const requestRef = useRef(0);
   const revealRef = useRef(onReveal);
   revealRef.current = onReveal;
   const readingRef = useRef(readingOrdinal);
@@ -194,68 +298,110 @@ export function ThreadFindBar({
     inputRef.current?.select();
   }, [find?.focus]);
 
-  const key = JSON.stringify([query, target]);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const key = JSON.stringify([threadId, query, target]);
   const refreshTimerRef = useRef(0);
+
+  const applyMatches = (matchList: ThreadFindMatch[], preserveActive: boolean) => {
+    const occurrences = occurrencesOf(matchList);
+    const kept = activeRef.current;
+    const keptIndex = kept
+      ? occurrences.findIndex((entry) => entry.itemId === kept.itemId && entry.occurrence === kept.occurrence)
+      : -1;
+    const index = preserveActive && keptIndex >= 0 ? keptIndex : Math.max(0, startIndex(occurrences, target, readingRef.current()));
+    const next = occurrences[index] ?? null;
+    resultKeyRef.current = key;
+    setResult({ key, occurrences });
+    setActive(index);
+    if (!preserveActive || next?.itemId !== kept?.itemId || next?.occurrence !== kept?.occurrence) {
+      activeRef.current = next;
+      revealRef.current(next);
+    }
+  };
 
   useEffect(
     () => () => {
-      requestRef.current += 1;
       clearTimeout(refreshTimerRef.current);
       refreshTimerRef.current = 0;
     },
     [],
   );
 
-  // Streaming changes items many times a second: refresh at most once a second instead of
-  // restarting the search on every change.
+  // Streaming changes items many times a second: incrementally rescan only the live tail
+  // locally instead of re-sending full-history threads.find RPCs every second.
   useEffect(() => {
-    if (resultKeyRef.current === null || refreshTimerRef.current) return;
+    if (resultKeyRef.current !== key || !Array.isArray(items) || refreshTimerRef.current) return;
     refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = 0;
-      setRefreshTick((tick) => tick + 1);
-    }, 1000);
-  }, [items]);
+      if (resultKeyRef.current !== key) return;
+      const currentItems = itemsRef.current;
+      if (!Array.isArray(currentItems)) return;
+      const needle = foldCase(query);
+      if (!needle.trim()) return;
+      const { nextById, changed } = reconcileTailMatches(knownMatchesRef.current, prevItemsRef.current, currentItems, needle);
+      prevItemsRef.current = nextById;
+      if (changed) {
+        const sorted = [...knownMatchesRef.current.values()].sort((a, b) => a.ordinal - b.ordinal);
+        applyMatches(sorted, true);
+      }
+    }, 250);
+  }, [items, query, key]);
 
   useEffect(() => {
-    const request = ++requestRef.current;
+    clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = 0;
+    // Do not start a stream refresh over an unfinished search or retry a failed one in a loop.
+    resultKeyRef.current = null;
+    knownMatchesRef.current = new Map();
+    prevItemsRef.current = new Map();
     if (!query.trim()) {
-      resultKeyRef.current = null;
       setResult(null);
       activeRef.current = null;
       revealRef.current(null);
       return;
     }
     if (!ready) return;
-    const refresh = resultKeyRef.current === key;
+    if (allLoadedRef.current && Array.isArray(itemsRef.current)) {
+      const currentItems = itemsRef.current;
+      const matches = scanItems(currentItems, foldCase(query));
+      knownMatchesRef.current = new Map(matches.map((match) => [match.itemId, match]));
+      prevItemsRef.current = new Map(currentItems.map((item) => [item.id, item]));
+      applyMatches(matches, false);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
     const handle = setTimeout(() => {
+      const sentItems = itemsRef.current;
+      const sentById = new Map((sentItems ?? []).map((item) => [item.id, item]));
       client()
-        .request("threads.find", { threadId, query })
+        .request("threads.find", { threadId, query }, { signal })
         .then(({ matches }) => {
-          if (request !== requestRef.current) return;
-          const occurrences = occurrencesOf(matches);
-          const kept = activeRef.current;
-          const keptIndex = kept
-            ? occurrences.findIndex((entry) => entry.itemId === kept.itemId && entry.occurrence === kept.occurrence)
-            : -1;
-          const index = refresh && keptIndex >= 0 ? keptIndex : Math.max(0, startIndex(occurrences, target, readingRef.current()));
-          const next = occurrences[index] ?? null;
-          resultKeyRef.current = key;
-          setResult({ key, occurrences });
-          setActive(index);
-          if (!refresh || next?.itemId !== kept?.itemId || next?.occurrence !== kept?.occurrence) {
-            activeRef.current = next;
-            revealRef.current(next);
+          if (signal.aborted) return;
+          const known = new Map(matches.map((match) => [match.itemId, match]));
+          const currentItems = itemsRef.current;
+          let finalMatches = matches;
+          if (Array.isArray(currentItems) && currentItems !== sentItems) {
+            const { nextById, changed } = reconcileTailMatches(known, sentById, currentItems, foldCase(query));
+            prevItemsRef.current = nextById;
+            if (changed) finalMatches = [...known.values()].sort((a, b) => a.ordinal - b.ordinal);
+          } else {
+            prevItemsRef.current = sentById;
           }
+          knownMatchesRef.current = known;
+          applyMatches(finalMatches, false);
         })
         .catch(() => {
-          if (request !== requestRef.current) return;
-          resultKeyRef.current = key;
+          if (signal.aborted) return;
+          activeRef.current = null;
           setResult({ key, occurrences: [] });
+          revealRef.current(null);
         });
-    }, refresh ? 0 : 120);
-    return () => clearTimeout(handle);
-  }, [threadId, query, target, key, refreshTick, ready]);
+    }, 120);
+    return () => {
+      clearTimeout(handle);
+      controller.abort();
+    };
+  }, [threadId, query, target, key, ready]);
 
   const occurrences = result?.key === key ? result.occurrences : null;
   const total = occurrences?.length ?? 0;
