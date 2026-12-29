@@ -20,20 +20,39 @@ export const TURN_RAIL_GUTTER = STRIP_LEFT + STRIP_WIDTH + 8;
 export const TURN_TARGET_OFFSET = 24;
 
 function preview(text: string) {
-  const flat = text.split(/\s+/).filter(Boolean).join(" ");
-  return [...flat].length > PREVIEW ? `${[...flat].slice(0, PREVIEW).join("")}…` : flat;
+  const trimmed = text.trimStart();
+  if (!trimmed) return "";
+  const head = trimmed.length > 4096 ? trimmed.slice(0, 4096) : trimmed;
+  let flat = head.trimEnd().replace(/\s+/g, " ");
+  if (flat.length <= PREVIEW && trimmed.length > 4096) {
+    flat = trimmed.trimEnd().replace(/\s+/g, " ");
+  }
+  if (flat.length <= PREVIEW) return flat;
+  const chars = Array.from(flat);
+  return chars.length > PREVIEW ? `${chars.slice(0, PREVIEW).join("")}…` : flat;
 }
 
 function turnsFromItems(items: Item[]): ThreadTurn[] {
   const turns: ThreadTurn[] = [];
+  const lastReplies: (string | null)[] = [];
   for (const item of items) {
     if (item.type === "user_message") {
-      const text = item.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(" ");
+      let text = "";
+      for (const block of item.content) {
+        if (block.type === "text" && block.text) {
+          text = text ? `${text} ${block.text}` : block.text;
+          if (text.length > 4096) break;
+        }
+      }
       turns.push({ itemId: item.id, ordinal: item.ordinal, prompt: preview(text), reply: null });
-    } else if (item.type === "agent_message" && item.text.trim()) {
-      const turn = turns.at(-1);
-      if (turn) turn.reply = preview(item.text);
+      lastReplies.push(null);
+    } else if (item.type === "agent_message" && turns.length > 0 && item.text.trim()) {
+      lastReplies[turns.length - 1] = item.text;
     }
+  }
+  for (let i = 0; i < turns.length; i++) {
+    const reply = lastReplies[i];
+    if (reply) turns[i]!.reply = preview(reply);
   }
   return turns;
 }
@@ -73,18 +92,22 @@ export type TurnView = { current: number; first: number; last: number };
 
 export function turnView(turns: ThreadTurn[], top: number, bottom: number): TurnView | null {
   if (turns.length === 0) return null;
-  let first = -1;
-  let last = -1;
-  for (let index = 0; index < turns.length; index++) {
-    const nextStart = turns[index + 1]?.ordinal ?? Number.POSITIVE_INFINITY;
-    if (turns[index]!.ordinal <= bottom && nextStart > top) {
-      if (first < 0) first = index;
-      last = index;
+  // The directory is ordered by item ordinal. Avoid scanning every historic turn on scroll.
+  function bound(ordinal: number, afterEqual: boolean) {
+    let left = 0;
+    let right = turns.length;
+    while (left < right) {
+      const middle = Math.floor((left + right) / 2);
+      const value = turns[middle]!.ordinal;
+      if (value < ordinal || (afterEqual && value === ordinal)) left = middle + 1;
+      else right = middle;
     }
+    return left;
   }
-  const firstBelowTop = turns.findIndex((turn) => turn.ordinal >= top);
-  const current =
-    firstBelowTop < 0 ? turns.length - 1 : turns[firstBelowTop]!.ordinal <= bottom ? firstBelowTop : firstBelowTop - 1;
+  const firstBelowTop = bound(top, false);
+  const last = bound(bottom, true) - 1;
+  const first = last < 0 ? -1 : turns[firstBelowTop]?.ordinal === top ? firstBelowTop : Math.max(0, firstBelowTop - 1);
+  const current = firstBelowTop <= last ? firstBelowTop : firstBelowTop - 1;
   return { current, first, last };
 }
 
