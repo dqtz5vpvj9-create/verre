@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PR #6 Live A/B Repro — Prevent workspace sidebar row and folder jumps on thread click</title>
+  <style>
+    *{box-sizing:border-box}html,body{margin:0;height:100%;background:#09090b;color:#f4f4f5;font:13px/1.4 system-ui,-apple-system,sans-serif}
+    .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #27272a;background:#111114}
+    .bar a{color:#93c5fd;text-decoration:none;font-weight:500}.bar a:hover{text-decoration:underline}
+    .pill{background:#18181b;border:1px solid #3f3f46;border-radius:999px;padding:2px 9px;font:12px/1.5 ui-monospace,monospace}
+    .tip{color:#a1a1aa;font-size:12px;width:100%}
+    .grid{display:grid;grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:2px;background:#27272a;height:calc(100vh - 76px)}
+    .grid.side{grid-template-columns:1fr 1fr;grid-template-rows:1fr}
+    .layout-btn{background:#18181b;border:1px solid #3f3f46;color:#e4e4e7;border-radius:6px;padding:2px 8px;cursor:pointer;font:500 12px/1.4 system-ui,sans-serif}
+    .layout-btn:hover{background:#27272a}
+    .pane{display:flex;flex-direction:column;background:#09090b;min-height:0}
+    .pane-h{padding:4px 10px;font:600 12px/1.4 ui-monospace,monospace;display:flex;justify-content:space-between;align-items:center}
+    .before{color:#f87171;background:rgba(220,38,38,0.12);border-bottom:1px solid rgba(220,38,38,0.4)}
+    .after{color:#4ade80;background:rgba(22,163,74,0.12);border-bottom:1px solid rgba(22,163,74,0.4)}
+    iframe{border:0;width:100%;flex:1;min-height:0;background:#09090b}
+    @media(max-width:900px){.grid.side{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <a href="../index.html">← All 6 PRs</a>
+    <strong>PR #6: Prevent workspace sidebar row and folder jumps on thread click</strong>
+    <span class="pill">Header offset delta: -72px → 0px · Prev folder collapsed: true → false</span>
+    <button type="button" class="layout-btn" id="toggle-layout">Side-by-Side</button>
+    <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr6-before.zip" target="_blank" rel="noopener">▶ Before Trace</a>
+    <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr6-after.zip" target="_blank" rel="noopener">▶ After Trace</a>
+    <a href="https://github.com/dqtz5vpvj9-create/verre/pull/6" target="_blank" rel="noopener">View PR #6</a>
+    <a href="https://github.com/dqtz5vpvj9-create/verre/actions/runs/52535364973" target="_blank" rel="noopener">CI Run</a>
+    <div class="tip">How to reproduce: Expand "Older", expand "proj-001", and click "Older-0" on both sides; notice proj-000 stays open on the right.</div>
+  </div>
+  <div class="grid" id="compare-grid">
+    <div class="pane">
+      <div class="pane-h before"><span>BEFORE · main@f1978c8</span><a href="../baseline/?repro=pr6" target="_blank">Fullscreen ↗</a></div>
+      <iframe src="../baseline/?repro=pr6" title="Before"></iframe>
+    </div>
+    <div class="pane">
+      <div class="pane-h after"><span>AFTER · PR #6</span><a href="./after/?repro=pr6" target="_blank">Fullscreen ↗</a></div>
+      <iframe src="./after/?repro=pr6" title="After"></iframe>
+    </div>
+  </div>
+  <script>
+    const grid = document.getElementById("compare-grid");
+    const btn = document.getElementById("toggle-layout");
+    btn.addEventListener("click", () => {
+      const side = grid.classList.toggle("side");
+      btn.textContent = side ? "Stacked (Desktop Width)" : "Side-by-Side";
+    });
+  </script>
+</body>
+</html>

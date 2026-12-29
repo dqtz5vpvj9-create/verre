@@ -1,0 +1,87 @@
+{
+  "measuredAt": "2026-12-29T13:56:37.539Z",
+  "repo": "dqtz5vpvj9-create/verre",
+  "baseSha": "f1978c8",
+  "runId": "52535364973",
+  "runner": "Linux",
+  "results": {
+    "pr1": {
+      "branch": "fix/diff-lines-bounded-lcs",
+      "before": {
+        "openToPaintMs": 344,
+        "maxLongFrameMs": 254.4,
+        "blockingMs": 218.3
+      },
+      "after": {
+        "openToPaintMs": 154,
+        "maxLongFrameMs": 61,
+        "blockingMs": 0.2
+      }
+    },
+    "pr2": {
+      "branch": "fix/large-thread-page-and-boot-frames",
+      "before": {
+        "openLimit": 200,
+        "historyPageLimit": 500,
+        "bootMaxLoafMs": 0,
+        "openDomNodes": 1719
+      },
+      "after": {
+        "openLimit": 80,
+        "historyPageLimit": 120,
+        "bootMaxLoafMs": 53.8,
+        "openDomNodes": 1659
+      }
+    },
+    "pr3": {
+      "branch": "fix/timeline-scroll-binary-search",
+      "before": {
+        "bcrCallsAcross40Scrolls": 2520,
+        "total40ScrollMs": 650.8
+      },
+      "after": {
+        "bcrCallsAcross40Scrolls": 480,
+        "total40ScrollMs": 653
+      }
+    },
+    "pr4": {
+      "branch": "fix/thread-find-streaming-storm",
+      "before": {
+        "initialFindRpcs": 1,
+        "extraFindRpcsDuringStream": 3,
+        "finalMatchLabel": "16/16"
+      },
+      "after": {
+        "initialFindRpcs": 1,
+        "extraFindRpcsDuringStream": 0,
+        "finalMatchLabel": "16/18"
+      }
+    },
+    "pr5": {
+      "branch": "fix/raw-log-panel-dom-budget",
+      "before": {
+        "openToPaintMs": 508,
+        "maxLongFrameMs": 245.8,
+        "renderedRows": 120,
+        "renderedCharsKB": 3757.6
+      },
+      "after": {
+        "openToPaintMs": 147,
+        "maxLongFrameMs": 62.9,
+        "renderedRows": 40,
+        "renderedCharsKB": 160
+      }
+    },
+    "pr6": {
+      "branch": "fix/sidebar-workspace-click-stability",
+      "before": {
+        "offsetDeltaPx": -72,
+        "previousFolderCollapsed": true
+      },
+      "after": {
+        "offsetDeltaPx": 0,
+        "previousFolderCollapsed": false
+      }
+    }
+  }
+}

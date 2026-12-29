@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Verre A/B Live Reproducer Portal (Fork Review)</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#09090b;color:#f4f4f5;font:14px/1.5 system-ui,-apple-system,sans-serif;padding:32px 20px}
+    main{max-width:980px;margin:0 auto}h1{margin:0 0 8px;font-size:24px}
+    .sub{color:#a1a1aa;margin:0 0 24px}.sub a{color:#93c5fd}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+    .card{background:#111114;border:1px solid #27272a;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+    .top{display:flex;align-items:center;gap:8px}.badge{background:#1d4ed8;color:#fff;padding:2px 7px;border-radius:6px;font:700 11px/1.4 ui-monospace,monospace}
+    h2{margin:0;font-size:15px}.metrics{margin:0;font:12px/1.45 ui-monospace,monospace;color:#4ade80}.desc{margin:0;color:#a1a1aa;font-size:13px;flex:1}
+    .links{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+    .links a{font-size:12px;padding:5px 9px;border-radius:7px;border:1px solid #3f3f46;color:#e4e4e7;text-decoration:none}
+    .links a.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}
+    .links a:hover{filter:brightness(1.12)}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Verre A/B Live Reproducer Portal</h1>
+    <p class="sub">Fork-only reproducible environments comparing <code>main@f1978c8</code> vs PR #1–#6 (no backend required; deterministic WebSocket fixtures inside the browser). · <a href="https://github.com/dqtz5vpvj9-create/verre/actions/runs/52535364973" target="_blank" rel="noopener">GitHub Actions CI Run</a></p>
+    <section class="grid"><article class="card">
+    <div class="top"><span class="badge">PR #1</span><h2>Bound line diff DP matrix and trim common affixes</h2></div>
+    <p class="metrics">Open: 344ms → 154ms · Max frame: 254.4ms → 61ms · Block: 218.3ms → 0.2ms</p>
+    <p class="desc">Click "Large Diff Thread" on both sides (or the HUD button) to compare opening 4 × 1,500-line file diffs.</p>
+    <div class="links">
+      <a class="primary" href="./pr-1/compare.html">Live Split-Screen Repro</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr1-before.zip" target="_blank" rel="noopener">Before Trace</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr1-after.zip" target="_blank" rel="noopener">After Trace</a>
+      <a href="https://github.com/dqtz5vpvj9-create/verre/pull/1" target="_blank" rel="noopener">PR #1</a>
+    </div>
+  </article>
+<article class="card">
+    <div class="top"><span class="badge">PR #2</span><h2>Bound history page size and split bootstrap list frame</h2></div>
+    <p class="metrics">openLimit: 200 → 80 · pageLimit: 500 → 120 · Boot frame: 0ms → 53.8ms</p>
+    <p class="desc">Watch boot Max frame with 150 projects & 500 threads, then click "Thread 0" to inspect openLimit / pageLimit.</p>
+    <div class="links">
+      <a class="primary" href="./pr-2/compare.html">Live Split-Screen Repro</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr2-before.zip" target="_blank" rel="noopener">Before Trace</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr2-after.zip" target="_blank" rel="noopener">After Trace</a>
+      <a href="https://github.com/dqtz5vpvj9-create/verre/pull/2" target="_blank" rel="noopener">PR #2</a>
+    </div>
+  </article>
+<article class="card">
+    <div class="top"><span class="badge">PR #3</span><h2>Replace linear DOM rect and turn scans on scroll with binary search</h2></div>
+    <p class="metrics">getBoundingClientRect() (40 scrolls): 2520 → 480</p>
+    <p class="desc">Click "Scroll Benchmark Thread", then click "▶ Run 40-Step Scroll" in each HUD to compare layout rect reads.</p>
+    <div class="links">
+      <a class="primary" href="./pr-3/compare.html">Live Split-Screen Repro</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr3-before.zip" target="_blank" rel="noopener">Before Trace</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr3-after.zip" target="_blank" rel="noopener">After Trace</a>
+      <a href="https://github.com/dqtz5vpvj9-create/verre/pull/3" target="_blank" rel="noopener">PR #3</a>
+    </div>
+  </article>
+<article class="card">
+    <div class="top"><span class="badge">PR #4</span><h2>Incrementally rescan live tail in thread find during streaming</h2></div>
+    <p class="metrics">Extra RPCs during stream: 3 → 0 · Match badge: 16/16 → 16/18</p>
+    <p class="desc">Open "Find Stream Thread", press Ctrl+F and search "refactor", then click "▶ Stream 40 Deltas" in each HUD.</p>
+    <div class="links">
+      <a class="primary" href="./pr-4/compare.html">Live Split-Screen Repro</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr4-before.zip" target="_blank" rel="noopener">Before Trace</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr4-after.zip" target="_blank" rel="noopener">After Trace</a>
+      <a href="https://github.com/dqtz5vpvj9-create/verre/pull/4" target="_blank" rel="noopener">PR #4</a>
+    </div>
+  </article>
+<article class="card">
+    <div class="top"><span class="badge">PR #5</span><h2>Bound RawLogPanel initial DOM rows and truncate oversized JSON lines</h2></div>
+    <p class="metrics">Open: 508ms → 147ms · Max frame: 245.8ms → 62.9ms · Text: 3757.6KB → 160KB</p>
+    <p class="desc">Open "Raw Log Thread", then click "▶ Open Raw Log" in each HUD to load 120 × 32 KB JSON entries.</p>
+    <div class="links">
+      <a class="primary" href="./pr-5/compare.html">Live Split-Screen Repro</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr5-before.zip" target="_blank" rel="noopener">Before Trace</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr5-after.zip" target="_blank" rel="noopener">After Trace</a>
+      <a href="https://github.com/dqtz5vpvj9-create/verre/pull/5" target="_blank" rel="noopener">PR #5</a>
+    </div>
+  </article>
+<article class="card">
+    <div class="top"><span class="badge">PR #6</span><h2>Prevent workspace sidebar row and folder jumps on thread click</h2></div>
+    <p class="metrics">Header offset delta: -72px → 0px · Prev folder collapsed: true → false</p>
+    <p class="desc">Expand "Older", expand "proj-001", and click "Older-0" on both sides; notice proj-000 stays open on the right.</p>
+    <div class="links">
+      <a class="primary" href="./pr-6/compare.html">Live Split-Screen Repro</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr6-before.zip" target="_blank" rel="noopener">Before Trace</a>
+      <a href="https://trace.playwright.dev/?trace=https%3A%2F%2Fdqtz5vpvj9-create.github.io%2Fverre%2Ftraces%2Fpr6-after.zip" target="_blank" rel="noopener">After Trace</a>
+      <a href="https://github.com/dqtz5vpvj9-create/verre/pull/6" target="_blank" rel="noopener">PR #6</a>
+    </div>
+  </article></section>
+  </main>
+</body>
+</html>
