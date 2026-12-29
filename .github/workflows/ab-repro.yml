@@ -1,0 +1,89 @@
+name: A/B Reproducer & Live Sandbox
+
+on:
+  push:
+    branches: [repro-harness]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ab-repro:
+    name: Build, benchmark, trace & publish Pages
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install web dependencies
+        run: pnpm --dir apps/web install --frozen-lockfile
+
+      - name: Install repro runner dependencies
+        run: |
+          mkdir -p /tmp/repro-tools
+          npm --prefix /tmp/repro-tools install --no-save playwright ws
+          /tmp/repro-tools/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Build baseline and all 6 fix branches
+        run: |
+          set -euo pipefail
+          mkdir -p repro-dists
+          build_ref() {
+            local ref="$1" out="$2"
+            local wt="/tmp/wt-$out"
+            rm -rf "$wt"
+            git worktree add --detach "$wt" "$ref"
+            ln -s "$GITHUB_WORKSPACE/apps/web/node_modules" "$wt/apps/web/node_modules"
+            (cd "$wt/apps/web" && npx vite build --base=./)
+            cp -a "$wt/apps/web/dist" "repro-dists/$out"
+            git worktree remove --force "$wt"
+          }
+          build_ref origin/main dist-baseline
+          build_ref origin/fix/diff-lines-bounded-lcs dist-1
+          build_ref origin/fix/large-thread-page-and-boot-frames dist-2
+          build_ref origin/fix/timeline-scroll-binary-search dist-3
+          build_ref origin/fix/thread-find-streaming-storm dist-4
+          build_ref origin/fix/raw-log-panel-dom-budget dist-5
+          build_ref origin/fix/sidebar-workspace-click-stability dist-6
+
+      - name: Run Playwright A/B benchmarks and record traces
+        env:
+          REPRO_TOOLS_DIR: /tmp/repro-tools
+          DIST_ROOT: ${{ github.workspace }}/repro-dists
+          SITE_DIR: ${{ github.workspace }}/_site
+        run: node repro/run-ci-ab.mjs
+
+      - name: Build GitHub Pages split-screen portal
+        env:
+          DIST_ROOT: ${{ github.workspace }}/repro-dists
+          SITE_DIR: ${{ github.workspace }}/_site
+        run: node repro/build-pages.mjs
+
+      - name: Upload Playwright traces and benchmark JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: verre-ab-repro-traces-and-benchmarks
+          path: |
+            _site/traces
+            _site/ci-results.json
+          retention-days: 30
+
+      - name: Publish live sandbox to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./_site
+          force_orphan: true
