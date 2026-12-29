@@ -487,7 +487,7 @@ function upsertItem(items: Item[], item: Item) {
 }
 
 /** Items per history request. Tool bodies stay behind (`collapsed`), so a page is small. */
-const HISTORY_PAGE = 500;
+const HISTORY_PAGE = 120;
 /** Loaded items per thread. Past the limit older pages open a detached window over history. */
 const MAX_LOADED = 4000;
 const MAX_WINDOW = MAX_LOADED - HISTORY_PAGE;
@@ -901,7 +901,12 @@ async function loadLists() {
     await prefsLoading;
   }
   if (get().connection !== "open") return false;
-  await Promise.all([meta, loadThreads()]);
+  await meta;
+  if (typeof requestAnimationFrame === "function") {
+    await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  }
+  if (get().connection !== "open") return false;
+  await loadThreads();
   return true;
 }
 
@@ -1852,7 +1857,7 @@ export const actions = {
           return;
         }
       }
-      const result = await client().request("threads.open", { threadId, limit: 200, collapsed: true });
+      const result = await client().request("threads.open", { threadId, limit: 80, collapsed: true });
       if (generations.get(threadId) !== generation) return;
       if (resumedThreadId === threadId) resumedThreadId = null;
       if (closeAfterOpen.has(threadId)) {
