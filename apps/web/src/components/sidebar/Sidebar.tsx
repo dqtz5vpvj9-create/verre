@@ -125,8 +125,12 @@ function basename(path: string | null) {
   return (path ?? "").split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 }
 
+function cmpStr(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function byPinThenRecent(a: ThreadSummary, b: ThreadSummary) {
-  return Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt;
+  return Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || (b.createdAt ?? 0) - (a.createdAt ?? 0) || cmpStr(a.id, b.id);
 }
 
 const RenameContext = createContext<(thread: ThreadSummary) => void>(() => undefined);
@@ -1023,10 +1027,18 @@ export function SidebarContent() {
     }
   }, [projects, app]);
 
+  const sortedRoots = useMemo(
+    () =>
+      Object.values(threads)
+        .filter((thread) => !thread.parent)
+        .sort((a, b) => b.updatedAt - a.updatedAt || cmpStr(a.id, b.id)),
+    [threads],
+  );
+  const autoExpandedRef = useRef<Set<string>>(new Set());
+  const visibleFloorRef = useRef<Map<string, number>>(new Map());
+
   const groups = useMemo(() => {
-    const all = Object.values(threads)
-      .filter((thread) => !thread.parent)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const all = sortedRoots;
     const disabled = (agentId: string) =>
       hideDisabled && settings?.agents[agentId]?.enabled === false && !filters.agentIds.includes(agentId);
     const baseMatches = (thread: ThreadSummary) =>
@@ -1141,18 +1153,18 @@ export function SidebarContent() {
       const containsActive = key === activeKey || list.some((thread) => thread.id === activeId);
       // Folders the user added (no sessions of their own yet) or pinned stay listed even when empty.
       const manual = project.pinned || (project.threadCount === 0 && !scoped);
-      const entry = { project, key, list, latest: latest ?? 0, containsActive, manual, sticky: project.pinned || busy || containsActive };
+      const entry = { project, key, list, latest: latest ?? 0, containsActive, manual, sticky: project.pinned || busy };
       if (entry.sticky) workspaces.push(entry);
       else if (!project.exists || isScratchOrTempPath(project.path)) {
         if (list.length > 0) missing.push(entry);
       } else if ((list.length > 0 || manual) && (cutoff === null || latest === null || latest >= cutoff)) workspaces.push(entry);
       else older.push(entry);
     }
-    workspaces.sort((a, b) => Number(b.project.pinned) - Number(a.project.pinned) || b.latest - a.latest);
-    older.sort((a, b) => b.latest - a.latest);
-    missing.sort((a, b) => b.latest - a.latest);
+    workspaces.sort((a, b) => Number(b.project.pinned) - Number(a.project.pinned) || b.latest - a.latest || cmpStr(a.key, b.key));
+    older.sort((a, b) => b.latest - a.latest || cmpStr(a.key, b.key));
+    missing.sort((a, b) => b.latest - a.latest || cmpStr(a.key, b.key));
     return { workspaces, older, missing, other, quick, attention, pinnedThreads, archivedShelf, worktreeParent, suffixes, loaded };
-  }, [threads, projects, worktrees, unreadCompleted, filters, settings, app, hideDisabled, activityDays, minute, activeId, openSummary, scope, scoped]);
+  }, [sortedRoots, projects, worktrees, unreadCompleted, filters, settings, app, hideDisabled, activityDays, minute, activeId, openSummary, scope, scoped]);
 
   const projectExpanded = useStore((s) => s.projectExpanded);
   const projectCursors = useStore((s) => s.projectCursors);
@@ -1277,7 +1289,9 @@ export function SidebarContent() {
       }
       const expanded = !!expandedMore[project.path];
       const activeIndex = normal.findIndex((thread) => thread.id === activeId || thread.id === activeThread?.parent?.threadId);
-      const limit = expanded ? normal.length : Math.max(PAGE, activeIndex + 1);
+      const prevFloor = visibleFloorRef.current.get(project.path) ?? PAGE;
+      const limit = expanded ? normal.length : Math.max(prevFloor, activeIndex + 1);
+      if (!expanded && limit > prevFloor) visibleFloorRef.current.set(project.path, limit);
       for (const thread of normal.slice(0, limit)) {
         const wtInfo = groups.worktreeParent.get(normalize(thread.cwd));
         pushThread(thread, "project", wtInfo?.label);
@@ -1305,10 +1319,14 @@ export function SidebarContent() {
     const projectsSection = () => {
       out.push({ kind: "heading", key: "h:projects", heading: "projects", count: 0 });
       const start = out.length;
-      const ruleExpanded = (entry: ProjectEntry) =>
-        entry.project.pinned ||
-        entry.containsActive ||
-        entry.list.some((thread) => thread.status === "running" || thread.status === "awaiting_input");
+      const ruleExpanded = (entry: ProjectEntry) => {
+        const shouldOpen =
+          entry.project.pinned ||
+          entry.containsActive ||
+          entry.list.some((thread) => thread.status === "running" || thread.status === "awaiting_input");
+        if (shouldOpen) autoExpandedRef.current.add(entry.project.path);
+        return shouldOpen || autoExpandedRef.current.has(entry.project.path);
+      };
       const workspaces = groups.workspaces.filter(listed);
       const fallback = workspaces.some(ruleExpanded) ? null : (workspaces[0]?.project.path ?? null);
       for (const entry of workspaces) add(entry, ruleExpanded(entry) || entry.project.path === fallback, groups.suffixes.get(entry.project.path));
