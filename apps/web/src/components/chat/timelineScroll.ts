@@ -166,42 +166,78 @@ export function findRowByItemId(scroller: HTMLElement, itemId: string): HTMLElem
   return null;
 }
 
+function extractRowItemId(row: HTMLElement): string | null {
+  const rawId = row.dataset.rowId;
+  if (!rawId) return null;
+  return rawId.startsWith("group:") ? rawId.slice(6) : rawId;
+}
+
+function lowerBoundBottom(rows: NodeListOf<HTMLElement>, threshold: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid]!.getBoundingClientRect().bottom > threshold) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+function lowerBoundTop(rows: NodeListOf<HTMLElement>, start: number, threshold: number): number {
+  let lo = start;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid]!.getBoundingClientRect().top >= threshold) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 /** The first item id of the first and last rows the scroller shows. */
 export function visibleRowRange(scroller: HTMLElement): { top: string; bottom: string } | null {
+  const rows = scroller.querySelectorAll<HTMLElement>("[data-row-id]");
+  if (rows.length === 0) return null;
   const box = scroller.getBoundingClientRect();
+  const firstIdx = lowerBoundBottom(rows, box.top + 4);
+  if (firstIdx >= rows.length) return null;
+  const endIdx = lowerBoundTop(rows, firstIdx, box.bottom - 4);
+  if (endIdx <= firstIdx) return null;
   let top: string | null = null;
-  let bottom: string | null = null;
-  for (const row of scroller.querySelectorAll<HTMLElement>("[data-row-id]")) {
-    const rect = row.getBoundingClientRect();
-    if (rect.bottom <= box.top + 4) continue;
-    if (rect.top >= box.bottom - 4) break;
-    const rawId = row.dataset.rowId;
-    if (!rawId) continue;
-    const itemId = rawId.startsWith("group:") ? rawId.slice(6) : rawId;
-    top ??= itemId;
-    bottom = itemId;
+  for (let i = firstIdx; i < endIdx; i++) {
+    const itemId = extractRowItemId(rows[i]!);
+    if (itemId) {
+      top = itemId;
+      break;
+    }
   }
-  return top && bottom ? { top, bottom } : null;
+  if (!top) return null;
+  let bottom: string | null = null;
+  for (let i = endIdx - 1; i >= firstIdx; i--) {
+    const itemId = extractRowItemId(rows[i]!);
+    if (itemId) {
+      bottom = itemId;
+      break;
+    }
+  }
+  return bottom ? { top, bottom } : null;
 }
 
 export function captureVisibleAnchor(scroller: HTMLElement, accept?: (itemId: string) => boolean): VisibleAnchor | null {
   const rows = scroller.querySelectorAll<HTMLElement>("[data-row-id]");
   if (rows.length === 0) return null;
   const scrollerTop = scroller.getBoundingClientRect().top;
-  for (const row of rows) {
-    const rect = row.getBoundingClientRect();
-    if (rect.bottom > scrollerTop + 4) {
-      const rawId = row.dataset.rowId;
-      if (!rawId) continue;
-      const itemId = rawId.startsWith("group:") ? rawId.slice(6) : rawId;
-      if (accept && !accept(itemId)) continue;
-      return { itemId, offset: rect.top - scrollerTop };
-    }
+  const firstIdx = lowerBoundBottom(rows, scrollerTop + 4);
+  for (let i = firstIdx; i < rows.length; i++) {
+    const row = rows[i]!;
+    const itemId = extractRowItemId(row);
+    if (!itemId) continue;
+    if (accept && !accept(itemId)) continue;
+    return { itemId, offset: row.getBoundingClientRect().top - scrollerTop };
   }
   const last = rows[rows.length - 1]!;
-  const rawId = last.dataset.rowId;
-  if (!rawId) return null;
-  const itemId = rawId.startsWith("group:") ? rawId.slice(6) : rawId;
+  const itemId = extractRowItemId(last);
+  if (!itemId) return null;
   if (accept && !accept(itemId)) return null;
   return { itemId, offset: last.getBoundingClientRect().top - scrollerTop };
 }
